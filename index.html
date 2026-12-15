@@ -1,0 +1,1047 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>眼动认知评估与训练系统</title>
+<style>
+  :root{
+    --bg:#f5f7fa; --card:#ffffff; --ink:#1f2937; --sub:#6b7280;
+    --pri:#2563eb; --pri2:#1d4ed8; --ok:#16a34a; --warn:#d97706; --bad:#dc2626;
+    --line:#e5e7eb; --stage:#0f172a;
+  }
+  *{box-sizing:border-box; margin:0; padding:0;}
+  body{font-family:"Microsoft YaHei","PingFang SC","Noto Sans SC",system-ui,sans-serif;
+       background:var(--bg); color:var(--ink); min-height:100vh;}
+  nav{position:sticky; top:0; z-index:50; background:#fff; border-bottom:1px solid var(--line);
+      display:flex; align-items:center; gap:18px; padding:10px 22px; flex-wrap:wrap;}
+  nav .logo{font-weight:700; font-size:17px; color:var(--pri2);}
+  nav a{color:var(--sub); text-decoration:none; font-size:14px; padding:6px 10px; border-radius:8px;}
+  nav a.active, nav a:hover{color:var(--pri2); background:#eff6ff;}
+  nav .mode{margin-left:auto; font-size:12px; color:#fff; background:var(--pri);
+            padding:4px 10px; border-radius:999px;}
+  main{max-width:1080px; margin:0 auto; padding:26px 20px 60px;}
+  h1{font-size:24px; margin-bottom:8px;}
+  h2{font-size:18px; margin:18px 0 10px;}
+  p.lead{color:var(--sub); font-size:14px; line-height:1.8; margin-bottom:16px;}
+  .card{background:var(--card); border:1px solid var(--line); border-radius:14px;
+        padding:20px; margin-bottom:16px;}
+  .grid{display:grid; grid-template-columns:repeat(auto-fill,minmax(240px,1fr)); gap:14px;}
+  .btn{display:inline-block; border:none; cursor:pointer; background:var(--pri); color:#fff;
+       font-size:14px; padding:10px 20px; border-radius:10px; text-decoration:none;}
+  .btn:hover{background:var(--pri2);}
+  .btn.ghost{background:#fff; color:var(--pri2); border:1px solid var(--pri);}
+  .btn.gray{background:#e5e7eb; color:#374151;}
+  .btn:disabled{opacity:.5; cursor:not-allowed;}
+  .tag{display:inline-block; font-size:12px; padding:2px 10px; border-radius:999px;
+       background:#eff6ff; color:var(--pri2); margin-right:6px;}
+  .tag.ok{background:#f0fdf4; color:var(--ok);}
+  .tag.warn{background:#fffbeb; color:var(--warn);}
+  .tag.bad{background:#fef2f2; color:var(--bad);}
+  table{width:100%; border-collapse:collapse; font-size:13px;}
+  th,td{padding:8px 10px; border-bottom:1px solid var(--line); text-align:left;}
+  th{background:#f9fafb; color:var(--sub); font-weight:600;}
+  input[type=text]{padding:9px 12px; border:1px solid var(--line); border-radius:8px; font-size:14px; width:220px;}
+  .stage-wrap{position:relative; background:var(--stage); border-radius:14px; overflow:hidden;}
+  canvas.stage{display:block; width:100%;}
+  .hud{position:absolute; top:10px; left:14px; color:#94a3b8; font-size:13px;}
+  .hud b{color:#e2e8f0;}
+  .center-msg{position:absolute; inset:0; display:flex; flex-direction:column; gap:14px;
+              align-items:center; justify-content:center; color:#e2e8f0; text-align:center; padding:20px;}
+  .progress{height:6px; background:#e5e7eb; border-radius:999px; overflow:hidden; margin:10px 0;}
+  .progress i{display:block; height:100%; background:var(--pri); width:0%; transition:width .3s;}
+  .note{font-size:12px; color:var(--sub); line-height:1.7;}
+  .flex{display:flex; gap:12px; align-items:center; flex-wrap:wrap;}
+  .game-card h3{font-size:16px; margin-bottom:6px;}
+  .game-card p{font-size:13px; color:var(--sub); line-height:1.7; margin-bottom:12px;}
+  .kv{display:flex; justify-content:space-between; font-size:13px; padding:6px 0; border-bottom:1px dashed var(--line);}
+  .kv b{font-variant-numeric:tabular-nums;}
+  footer{max-width:1080px; margin:0 auto; padding:0 20px 30px; color:var(--sub); font-size:12px; line-height:1.8;}
+</style>
+</head>
+<body>
+<nav>
+  <span class="logo"><span>眼动认知系统</span></span>
+  <a href="#/home" data-nav="home"><span>首页</span></a>
+  <a href="#/battery" data-nav="battery"><span>认知评估</span></a>
+  <a href="#/games" data-nav="games"><span>训练游戏</span></a>
+  <a href="#/report" data-nav="report"><span>画像报告</span></a>
+  <a href="#/history" data-nav="history"><span>纵向记录</span></a>
+  <span class="mode" id="modeBadge"><span>未初始化</span></span>
+</nav>
+<main id="app"></main>
+<footer>
+  <span>本系统为大创项目原型：眼动输入支持摄像头（WebGazer.js）与鼠标模拟两种模式；画像常模当前为演示常模（合成数据），正式研究需替换为 GazeBase 真实常模。摄像头方案无法测量瞳孔，认知负荷以正确率与反应时作为代理指标。本工具不构成医学诊断。</span>
+</footer>
+
+<script>
+'use strict';
+/* ============================================================
+ * 1. 配置与常模
+ * ============================================================ */
+const CFG = {
+  dwellMs: 350,          // 摄像头模式：注视驻留判定阈值
+  sampleHz: 15,          // gaze 采样记录频率
+  centerRadius: 90,      // 中央注视区半径(px)
+  maxSessionMin: 15,
+};
+// 演示常模：来自分析管线合成队列（n=12），正式研究替换为 GazeBase 常模
+const NORMS = {
+  prosaccade_latency_ms:   {mean:202.73, std:15.03},
+  antisaccade_error_rate:  {mean:0.1722, std:0.1118},
+  switch_cost_ms:          {mean:80.38,  std:59.23},
+  nback_accuracy:          {mean:0.8069, std:0.0633},
+  search_time_ms:          {mean:664.04, std:146.19},
+  novelty_preference:      {mean:0.6556, std:0.0365},
+};
+const DIMS = [
+  {name:'抑制控制',   key:'antisaccade_error_rate', higher:false, unit:'%'},
+  {name:'认知灵活性', key:'switch_cost_ms',         higher:false, unit:'ms'},
+  {name:'工作记忆',   key:'nback_accuracy',         higher:true,  unit:'%'},
+  {name:'选择性注意', key:'search_time_ms',         higher:false, unit:'ms'},
+  {name:'识别记忆',   key:'novelty_preference',     higher:true,  unit:''},
+  {name:'加工速度',   key:'prosaccade_latency_ms',  higher:false, unit:'ms'},
+];
+
+/* ============================================================
+ * 2. 状态与存储
+ * ============================================================ */
+const S = {
+  mode:null, participant:'', gaze:{x:innerWidth/2, y:innerHeight/2, v:false},
+  samples:[], recording:false, session:null, level:2,
+};
+const store = {
+  all(){ try{return JSON.parse(localStorage.getItem('eyecog_sessions')||'[]');}catch(e){return [];} },
+  add(s){ const a=this.all(); a.push(s); localStorage.setItem('eyecog_sessions', JSON.stringify(a)); },
+  clear(){ localStorage.removeItem('eyecog_sessions'); },
+};
+function setMode(m){
+  S.mode=m;
+  const b=document.getElementById('modeBadge');
+  b.innerHTML='<span>'+(m==='camera'?'摄像头眼动':m==='mouse'?'鼠标模拟':'未初始化')+'</span>';
+}
+function startRecording(){ S.samples=[]; S.recording=true; }
+function stopRecording(){ S.recording=false; }
+setInterval(()=>{ if(S.recording && S.gaze.v && !PAUSE.on){
+  S.samples.push({t:Math.round(performance.now()), x:Math.round(S.gaze.x), y:Math.round(S.gaze.y), v:1});
+  if(S.samples.length>30000) S.samples.splice(0,5000);
+}}, 1000/CFG.sampleHz);
+
+/* ============================================================
+ * 3. 眼动输入：鼠标 / WebGazer
+ * ============================================================ */
+function initMouse(){
+  window.addEventListener('mousemove', e=>{ S.gaze.x=e.clientX; S.gaze.y=e.clientY; S.gaze.v=true; });
+  setMode('mouse');
+}
+function loadScript(src){
+  return new Promise((res,rej)=>{ const s=document.createElement('script');
+    s.src=src; s.onload=res; s.onerror=()=>rej(new Error('load fail '+src)); document.head.appendChild(s); });
+}
+async function initCamera(){
+  const urls=[
+    'https://fastly.jsdelivr.net/gh/brownhci/WebGazer@master/www/webgazer.js',
+    'https://webgazer.cs.brown.edu/webgazer.js'
+  ];
+  let ok=false;
+  for(const u of urls){ try{ await loadScript(u); ok=true; break; }catch(e){} }
+  if(!ok || !window.webgazer) throw new Error('WebGazer 库加载失败');
+  await webgazer.setRegression('ridge')
+    .setGazeListener(data=>{ if(data){ S.gaze.x=data.x; S.gaze.y=data.y; S.gaze.v=true; } })
+    .begin();
+  webgazer.showVideoPreview(true); webgazer.showPredictionPoints(true);
+  webgazer.showFaceOverlay(false);           // 关闭彩色人脸热力图
+  shrinkGazePreview();                        // 预览缩至右下角小窗
+  setMode('camera');
+}
+/** WebGazer 预览：可拖拽小窗（标题栏拖动+收起+关闭），位置记忆；默认隐藏，校准页自动显示 */
+function shrinkGazePreview(){
+  const ids=['webgazerVideoFeed','webgazerVideoCanvas','webgazerFaceOverlay','webgazerFaceFeedbackBox'];
+  let box=document.getElementById('gazePreviewBox');
+  if(!box){
+    box=document.createElement('div'); box.id='gazePreviewBox';
+    box.style.cssText='position:fixed;z-index:60;width:162px;background:#fff;border-radius:10px;'+
+      'box-shadow:0 4px 16px rgba(0,0,0,.3);overflow:hidden;display:none;';
+    const hd=document.createElement('div'); hd.id='gazePreviewHead';
+    hd.style.cssText='height:26px;display:flex;align-items:center;gap:6px;padding:0 8px;cursor:move;'+
+      'background:#1f2937;color:#e5e7eb;font-size:12px;user-select:none;touch-action:none;';
+    const tt=document.createElement('span'); tt.textContent='摄像头预览'; tt.style.flex='1';
+    const btnCss='background:transparent;border:none;color:#e5e7eb;cursor:pointer;font-size:14px;line-height:1;padding:0 3px;';
+    const min=document.createElement('button'); min.textContent='–'; min.title='收起/展开'; min.style.cssText=btnCss;
+    const cls=document.createElement('button'); cls.textContent='×'; cls.title='关闭'; cls.style.cssText=btnCss;
+    hd.append(tt,min,cls);
+    const clip=document.createElement('div'); clip.id='gazePreviewClip';
+    clip.style.cssText='height:120px;overflow:hidden;';
+    const inner=document.createElement('div'); inner.id='gazePreviewInner';
+    inner.style.cssText='width:320px;height:240px;transform:scale(0.5);transform-origin:top left;'+
+      'pointer-events:none;position:relative;';
+    clip.appendChild(inner); box.append(hd,clip); document.body.appendChild(box);
+    min.onclick=()=>{ clip.style.display=clip.style.display==='none'?'':'none'; };
+    cls.onclick=()=>{ box.style.display='none'; S.previewPinned=false;
+      const tg=document.getElementById('gazePreviewToggle'); if(tg) tg.textContent='显示预览'; };
+    // 拖拽（仅悬浮模式；校准页内嵌时不可拖）
+    let drag=null;
+    hd.addEventListener('pointerdown', e=>{
+      if(e.target.tagName==='BUTTON') return;
+      if(box.style.position!=='fixed') return;
+      drag={dx:e.clientX-box.offsetLeft, dy:e.clientY-box.offsetTop};
+      hd.setPointerCapture(e.pointerId);
+    });
+    hd.addEventListener('pointermove', e=>{
+      if(!drag) return;
+      const x=Math.max(0,Math.min(innerWidth-162, e.clientX-drag.dx));
+      const y=Math.max(0,Math.min(innerHeight-40, e.clientY-drag.dy));
+      box.style.left=x+'px'; box.style.top=y+'px';
+    });
+    hd.addEventListener('pointerup', ()=>{ drag=null;
+      localStorage.setItem('eyecog_preview_pos', JSON.stringify({x:box.offsetLeft,y:box.offsetTop})); });
+    hd.addEventListener('dblclick', ()=>{   // 双击标题栏：复位到右上角
+      if(box.style.position!=='fixed') return;
+      const p={x:Math.max(0,innerWidth-180), y:80};
+      box.style.left=p.x+'px'; box.style.top=p.y+'px';
+      localStorage.setItem('eyecog_preview_pos', JSON.stringify(p));
+    });
+    // 初始位置：记忆位置或右上角
+    let pos=null; try{ pos=JSON.parse(localStorage.getItem('eyecog_preview_pos')); }catch(e){}
+    if(!pos) pos={x:Math.max(0,innerWidth-180), y:80};
+    box.style.left=Math.max(0,Math.min(innerWidth-162,pos.x))+'px';
+    box.style.top=Math.max(0,Math.min(innerHeight-40,pos.y))+'px';
+    // 显示开关
+    const tg=document.createElement('button'); tg.id='gazePreviewToggle'; tg.textContent='显示预览';
+    tg.style.cssText='position:fixed;right:12px;top:56px;z-index:61;font-size:12px;padding:3px 10px;'+
+      'border:1px solid #cbd5e1;border-radius:999px;background:#fff;color:#475569;cursor:pointer;';
+    tg.onclick=()=>{ const hidden=box.style.display==='none';
+      box.style.display=hidden?'':'none'; S.previewPinned=hidden;
+      tg.textContent=hidden?'隐藏预览':'显示预览'; };
+    document.body.appendChild(tg);
+  }
+  const inner=document.getElementById('gazePreviewInner');
+  ids.forEach(id=>{ const e=document.getElementById(id);
+    if(e){ e.style.position='absolute'; e.style.left='0'; e.style.top='0'; inner.appendChild(e); } });
+  const dot=document.getElementById('webgazerGazeDot');
+  if(dot){ dot.style.width='8px'; dot.style.height='8px'; }
+}
+function syncPreviewVisibility(){
+  const box=document.getElementById('gazePreviewBox');
+  const tg=document.getElementById('gazePreviewToggle');
+  const slot=document.getElementById('calibPreviewSlot');
+  const onCalib=(location.hash||'#/home')==='#/calib';
+  if(!box){ if(slot) slot.style.display='none'; return; }
+  if(onCalib && slot){
+    // 校准页：嵌入右侧栏，随页面布局占位，绝不遮挡文字
+    slot.style.display='';
+    if(box.parentElement!==slot) slot.appendChild(box);
+    box.style.position='static'; box.style.left=''; box.style.top=''; box.style.width='100%';
+    box.style.display='';
+  }else{
+    // 其他页：悬浮可拖拽小窗，默认隐藏，手动固定后才显示
+    if(box.parentElement!==document.body) document.body.appendChild(box);
+    box.style.position='fixed'; box.style.width='162px';
+    let pos=null; try{ pos=JSON.parse(localStorage.getItem('eyecog_preview_pos')); }catch(e){}
+    if(!pos) pos={x:Math.max(0,innerWidth-180), y:80};
+    box.style.left=Math.max(0,Math.min(innerWidth-162,pos.x))+'px';
+    box.style.top=Math.max(0,Math.min(innerHeight-40,pos.y))+'px';
+    box.style.display=S.previewPinned?'':'none';
+  }
+  if(tg) tg.textContent=box.style.display==='none'?'显示预览':'隐藏预览';
+}
+
+/* ============================================================
+ * 4. 任务引擎：canvas 运行器 + 点击/驻留响应
+ * ============================================================ */
+/* ---- 暂停机制：任务时钟在暂停期间停走，反应时/超时/驻留均剔除暂停时长 ---- */
+const PAUSE={on:false, total:0, since:0};
+function taskNow(){ return performance.now()-PAUSE.total-(PAUSE.on?performance.now()-PAUSE.since:0); }
+function setPause(on){
+  if(on===PAUSE.on) return;
+  if(on){ PAUSE.on=true; PAUSE.since=performance.now(); }
+  else { PAUSE.total+=performance.now()-PAUSE.since; PAUSE.on=false; }
+  const ov=document.getElementById('pauseOverlay'); if(ov) ov.style.display=on?'flex':'none';
+  const pb=document.getElementById('taskPauseBtn');
+  if(pb) pb.innerHTML='<span>'+(on?'▶ 继续':'⏸ 暂停')+'</span>';
+}
+function resetPause(){
+  PAUSE.on=false; PAUSE.total=0; PAUSE.since=0;
+  const ov=document.getElementById('pauseOverlay'); if(ov) ov.style.display='none';
+  const pb=document.getElementById('taskPauseBtn'); if(pb) pb.innerHTML='<span>⏸ 暂停</span>';
+}
+function ensurePauseUI(){
+  if(document.getElementById('taskPauseBtn')) return;
+  const pb=document.createElement('button'); pb.id='taskPauseBtn'; pb.className='btn ghost';
+  pb.innerHTML='<span>⏸ 暂停</span>';
+  pb.style.cssText='position:fixed;left:12px;top:56px;z-index:61;display:none;font-size:13px;padding:4px 14px;';
+  pb.onclick=()=>setPause(!PAUSE.on);
+  document.body.appendChild(pb);
+  const ov=document.createElement('div'); ov.id='pauseOverlay';
+  ov.style.cssText='position:fixed;inset:0;z-index:90;background:rgba(15,23,42,.97);display:none;'+
+    'align-items:center;justify-content:center;flex-direction:column;gap:14px;color:#e2e8f0;';
+  ov.innerHTML='<div style="font-size:30px;font-weight:700">已暂停</div>'+
+    '<div style="color:#94a3b8;font-size:14px">计时与刺激已冻结，暂停时间不计入反应时。按空格键或点击按钮继续。</div>'+
+    '<div style="display:flex;gap:12px"><button class="btn" id="pauseResume"><span>▶ 继续任务</span></button>'+
+    '<button class="btn gray" id="pauseQuit"><span>结束本次任务</span></button></div>';
+  document.body.appendChild(ov);
+  document.getElementById('pauseResume').onclick=()=>setPause(false);
+  document.getElementById('pauseQuit').onclick=()=>{
+    const h=location.hash;
+    location.hash=(h==='#/play')?'#/games':'#/battery';
+    if(location.hash===h) route();   // 同 hash 时强制重路由以中止任务
+  };
+  window.addEventListener('keydown', e=>{
+    const b=document.getElementById('taskPauseBtn');
+    if(e.code==='Space' && RUN && b && b.style.display!=='none'){ e.preventDefault(); setPause(!PAUSE.on); }
+  });
+}
+let RUN=null; // 当前运行器，路由切换时清理
+function makeRunner(host){
+  const wrap=document.createElement('div'); wrap.className='stage-wrap';
+  const cv=document.createElement('canvas'); cv.className='stage';
+  const W=Math.min(host.clientWidth||960, 960), H=Math.round(W*0.58);
+  cv.width=W; cv.height=H;
+  wrap.appendChild(cv);
+  const hud=document.createElement('div'); hud.className='hud'; wrap.appendChild(hud);
+  host.appendChild(wrap);
+  const ctx=cv.getContext('2d');
+  const r={
+    cv, ctx, W, H, wrap, hud, drawFn:null, alive:true, _raf:0,
+    click:null, // {x,y,t} 最近一次点击（canvas 坐标）
+    draw(fn){ this.drawFn=fn; },
+    hudText(html){ hud.innerHTML=html; },
+    loop(){
+      if(!r.alive) return;
+      ctx.clearRect(0,0,W,H);
+      ctx.fillStyle='#0f172a'; ctx.fillRect(0,0,W,H);
+      if(r.drawFn) r.drawFn(ctx, W, H);
+      // 摄像头模式：绘制注视点
+      if(S.mode==='camera' && S.gaze.v){
+        const rect=cv.getBoundingClientRect();
+        const gx=(S.gaze.x-rect.left)*(W/rect.width), gy=(S.gaze.y-rect.top)*(H/rect.height);
+        ctx.beginPath(); ctx.arc(gx,gy,7,0,7); ctx.fillStyle='rgba(96,165,250,.75)'; ctx.fill();
+      }
+      r._raf=requestAnimationFrame(()=>r.loop());
+    },
+    gazeInCanvas(){
+      const rect=cv.getBoundingClientRect();
+      return {x:(S.gaze.x-rect.left)*(W/rect.width), y:(S.gaze.y-rect.top)*(H/rect.height)};
+    },
+    stop(){ r.alive=false; cancelAnimationFrame(r._raf); wrap.remove(); if(RUN===r) RUN=null;
+      resetPause(); const pb=document.getElementById('taskPauseBtn'); if(pb) pb.style.display='none'; },
+  };
+  cv.addEventListener('click', e=>{
+    if(PAUSE.on) return;
+    const rect=cv.getBoundingClientRect();
+    r.click={x:(e.clientX-rect.left)*(W/rect.width), y:(e.clientY-rect.top)*(H/rect.height), t:taskNow()};
+  });
+  r.loop();
+  if(RUN) RUN.stop();
+  RUN=r;
+  ensurePauseUI(); resetPause();
+  document.getElementById('taskPauseBtn').style.display='';
+  return r;
+}
+const sleep=ms=>new Promise(res=>{ const st=taskNow();
+  const iv=setInterval(()=>{ if(taskNow()-st>=ms){ clearInterval(iv); res(); } },40); });
+function inAoi(p,a){ return p.x>=a.x && p.x<=a.x+a.w && p.y>=a.y && p.y<=a.y+a.h; }
+/** 等待响应：鼠标=点击命中；摄像头=驻留 dwellMs。返回 {id, rt, pos} 或超时 {id:null}；暂停期间冻结 */
+function waitForResponse(r, aois, timeoutMs, t0){
+  const start=t0||taskNow();
+  return new Promise(res=>{
+    const dwell={}; let done=false;
+    const finish=v=>{ if(done)return; done=true; clearInterval(iv); res(v); };
+    const iv=setInterval(()=>{
+      if(!r.alive){ finish({id:null, rt:timeoutMs, pos:null, aborted:true}); return; }
+      if(PAUSE.on) return;
+      const now=taskNow();
+      if(now-start>timeoutMs){ finish({id:null, rt:timeoutMs, pos:null}); return; }
+      if(S.mode==='mouse'){
+        if(r.click && r.click.t>=start){
+          const c=r.click; r.click=null;
+          const hit=aois.find(a=>inAoi(c,a));
+          if(hit) finish({id:hit.id, rt:now-start, pos:{x:c.x,y:c.y}});
+        }
+      }else{
+        const p=r.gazeInCanvas();
+        for(const a of aois){
+          if(inAoi(p,a)){ dwell[a.id]=(dwell[a.id]||0)+40;
+            if(dwell[a.id]>=CFG.dwellMs) finish({id:a.id, rt:Math.max(0,now-start-CFG.dwellMs), pos:p});
+          } else dwell[a.id]=0;
+        }
+      }
+    },40);
+  });
+}
+function drawFixation(ctx,W,H){
+  ctx.strokeStyle='#e2e8f0'; ctx.lineWidth=3;
+  ctx.beginPath(); ctx.moveTo(W/2-14,H/2); ctx.lineTo(W/2+14,H/2);
+  ctx.moveTo(W/2,H/2-14); ctx.lineTo(W/2,H/2+14); ctx.stroke();
+}
+function drawCircle(ctx,x,y,rad,color){ ctx.beginPath(); ctx.arc(x,y,rad,0,7); ctx.fillStyle=color; ctx.fill(); }
+function drawText(ctx,txt,x,y,size,color,align){
+  ctx.fillStyle=color||'#e2e8f0'; ctx.font=(size||20)+'px "Microsoft YaHei",sans-serif';
+  ctx.textAlign=align||'center'; ctx.textBaseline='middle'; ctx.fillText(txt,x,y);
+}
+function shuffle(arr, rnd){ const a=arr.slice(); for(let i=a.length-1;i>0;i--){const j=Math.floor((rnd?rnd():Math.random())*(i+1)); [a[i],a[j]]=[a[j],a[i]];} return a; }
+
+/* ============================================================
+ * 5. 评估范式（6 维 7 范式）
+ * ============================================================ */
+async function taskProsaccade(r, n=14){
+  const trials=[]; const sideX=r.W*0.32;
+  for(let i=0;i<n && r.alive;i++){
+    r.hudText('<span>正向扫视 '+ (i+1) +'/'+n+' · 目标出现后尽快看向/点击目标</span>');
+    r.draw((c,W,H)=>drawFixation(c,W,H)); await sleep(600+Math.random()*500);
+    const side=Math.random()<0.5?-1:1; const tx=r.W/2+side*sideX, ty=r.H/2;
+    const aoi={id:'target', x:tx-60, y:ty-60, w:120, h:120};
+    r.draw((c,W,H)=>{ drawFixation(c,W,H); drawCircle(c,tx,ty,26,'#f59e0b'); });
+    const t0=taskNow();
+    const resp=await waitForResponse(r,[aoi],1500,t0);
+    trials.push({onset_ms:Math.round(t0), target_side:side, rt_ms:Math.round(resp.rt), hit:resp.id==='target'?1:0});
+    r.draw((c,W,H)=>drawFixation(c,W,H)); await sleep(350);
+  }
+  return trials;
+}
+async function taskAntisaccade(r, n=14){
+  const trials=[]; const sideX=r.W*0.32;
+  for(let i=0;i<n && r.alive;i++){
+    r.hudText('<span>反向扫视 '+ (i+1) +'/'+n+' · 看向/点击亮灯<b>相反</b>的一侧</span>');
+    r.draw((c,W,H)=>drawFixation(c,W,H)); await sleep(600+Math.random()*500);
+    const side=Math.random()<0.5?-1:1; const tx=r.W/2+side*sideX, ty=r.H/2;
+    const L={id:'left', x:r.W/2-sideX-70, y:ty-70, w:140, h:140};
+    const R={id:'right', x:r.W/2+sideX-70, y:ty-70, w:140, h:140};
+    r.draw((c,W,H)=>{ drawFixation(c,W,H); drawCircle(c,tx,ty,26,'#ef4444');
+      c.strokeStyle='#334155'; c.strokeRect(L.x,L.y,L.w,L.h); c.strokeRect(R.x,R.y,R.w,R.h); });
+    const t0=taskNow();
+    const resp=await waitForResponse(r,[L,R],2500,t0);
+    const respSide=resp.id==='left'?-1:resp.id==='right'?1:0;
+    trials.push({onset_ms:Math.round(t0), target_side:side, resp_side:respSide,
+                 error:(respSide===side)?1:0, rt_ms:Math.round(resp.rt), miss:resp.id?0:1});
+    r.draw((c,W,H)=>drawFixation(c,W,H)); await sleep(350);
+  }
+  return trials;
+}
+async function taskSwitch(r){
+  // 阶段A：纯数字（重复）；阶段B：数字字母交替（切换）
+  const trials=[];
+  async function phase(labels, cond){
+    const pts=shuffle(labels.map((lb,i)=>({lb, x:80+Math.random()*(r.W-160), y:70+Math.random()*(r.H-140)})));
+    let idx=0;
+    while(idx<pts.length && r.alive){
+      const p=pts[idx];
+      r.hudText('<span>连线测验（'+(cond==='repeat'?'按数字顺序':'数字字母交替')+'）· 下一个：<b>'+p.lb+'</b></span>');
+      r.draw((c,W,H)=>{
+        pts.forEach((q,j)=>{ const done=j<idx, cur=j===idx;
+          drawCircle(c,q.x,q.y,26, done?'#334155':cur?'#2563eb':'#475569');
+          drawText(c,q.lb,q.x,q.y,18,'#fff'); });
+      });
+      const aoi={id:'n'+idx, x:p.x-34, y:p.y-34, w:68, h:68};
+      const t0=taskNow();
+      const resp=await waitForResponse(r,[aoi],6000,t0);
+      trials.push({condition:cond, label:p.lb, rt_ms:Math.round(resp.rt), hit:resp.id?1:0});
+      if(resp.id) idx++;
+    }
+  }
+  await phase(['1','2','3','4','5','6'], 'repeat');
+  await phase(['1','A','2','B','3','C'], 'switch');
+  return trials;
+}
+async function taskNback(r, n=22, back=1){
+  const letters='BCDFGHJKLMNPQRSTVWXZ'.split('');
+  const seq=[]; for(let i=0;i<n;i++){
+    if(i>=back && Math.random()<0.3) seq.push(seq[i-back]);
+    else seq.push(letters[Math.floor(Math.random()*letters.length)]);
+  }
+  const trials=[];
+  const btn={id:'yes', x:r.W/2-90, y:r.H-96, w:180, h:56};
+  for(let i=0;i<n && r.alive;i++){
+    const isTarget=i>=back && seq[i]===seq[i-back]?1:0;
+    r.hudText('<span>N-back（'+back+'）'+(i+1)+'/'+n+' · 与 '+back+' 个前相同则看向/点击「匹配」</span>');
+    r.draw((c,W,H)=>{ drawText(c,seq[i],W/2,H/2-30,72,'#e2e8f0');
+      c.fillStyle='#1e3a8a'; c.fillRect(btn.x,btn.y,btn.w,btn.h); drawText(c,'匹配',btn.x+btn.w/2,btn.y+btn.h/2,20,'#fff'); });
+    const t0=taskNow();
+    const resp=await waitForResponse(r,[btn],2200,t0);
+    const responded=resp.id==='yes'?1:0;
+    trials.push({is_target:isTarget, responded, correct:(responded===isTarget)?1:0, rt_ms:Math.round(resp.rt)});
+    r.draw((c,W,H)=>drawFixation(c,W,H)); await sleep(300);
+  }
+  return trials;
+}
+async function taskMGS(r, n=8){
+  const trials=[];
+  const cells=[]; const cols=4, rows=3;
+  for(let i=0;i<cols;i++)for(let j=0;j<rows;j++)
+    cells.push({id:'c'+i+'_'+j, x:i*r.W/cols, y:j*r.H/rows, w:r.W/cols, h:r.H/rows});
+  for(let i=0;i<n && r.alive;i++){
+    const cell=cells[Math.floor(Math.random()*cells.length)];
+    const tx=cell.x+cell.w/2, ty=cell.y+cell.h/2;
+    r.hudText('<span>记忆引导扫视 '+(i+1)+'/'+n+' · 记住亮点位置，延迟后看向/点击该位置</span>');
+    r.draw((c,W,H)=>{ drawCircle(c,tx,ty,22,'#22d3ee'); }); await sleep(400);
+    r.draw((c,W,H)=>drawFixation(c,W,H)); await sleep(1500);
+    r.hudText('<span>现在看向/点击记住的位置</span>');
+    r.draw((c,W,H)=>{ drawFixation(c,W,H); drawText(c,'?',W/2,H/2-46,26,'#94a3b8'); });
+    const t0=taskNow();
+    const resp=await waitForResponse(r,cells,3000,t0);
+    let err=null;
+    if(resp.pos) err=Math.hypot(resp.pos.x-tx, resp.pos.y-ty);
+    trials.push({target_x:Math.round(tx), target_y:Math.round(ty),
+                 error_px:err?Math.round(err):null, rt_ms:Math.round(resp.rt), miss:resp.id?0:1});
+    await sleep(300);
+  }
+  return trials;
+}
+async function taskSearch(r, n=5){
+  const trials=[];
+  for(let i=0;i<n && r.alive;i++){
+    r.hudText('<span>视觉搜索 '+(i+1)+'/'+n+' · 找到唯一的<b>红色圆形</b>并看向/点击它</span>');
+    const items=[]; const used=[];
+    function place(){ let x,y,ok=false,tries=0;
+      while(!ok&&tries<200){ x=60+Math.random()*(r.W-120); y=60+Math.random()*(r.H-120);
+        ok=used.every(u=>Math.hypot(u.x-x,u.y-y)>78); tries++; }
+      used.push({x,y}); return {x,y}; }
+    const tp=place(); items.push({...tp, target:true, shape:'circle', color:'#ef4444'});
+    for(let k=0;k<7;k++){ const p=place(); items.push({...p, shape:'square', color:'#ef4444'}); }
+    for(let k=0;k<7;k++){ const p=place(); items.push({...p, shape:'circle', color:'#3b82f6'}); }
+    r.draw((c,W,H)=>{ items.forEach(it=>{ c.fillStyle=it.color;
+      if(it.shape==='circle'){ c.beginPath(); c.arc(it.x,it.y,20,0,7); c.fill(); }
+      else c.fillRect(it.x-18,it.y-18,36,36); }); });
+    const aoi={id:'target', x:tp.x-34, y:tp.y-34, w:68, h:68};
+    const t0=taskNow();
+    const resp=await waitForResponse(r,[aoi],10000,t0);
+    trials.push({rt_ms:Math.round(resp.rt), hit:resp.id?1:0, set_size:items.length});
+    await sleep(350);
+  }
+  return trials;
+}
+function drawScene(c,W,H,seed){
+  // 程序化"场景"：天空/地面/房子/树/太阳，seed 改变布局与颜色
+  const rnd=(k=>()=> (k=(k*9301+49297)%233280)/233280)(seed*7919+13);
+  c.fillStyle=['#1e3a5f','#3b2f4a','#14532d'][Math.floor(rnd()*3)]; c.fillRect(0,0,W,H*0.62);
+  c.fillStyle=['#374151','#4a3728','#1f2937'][Math.floor(rnd()*3)]; c.fillRect(0,H*0.62,W,H*0.38);
+  drawCircle(c, W*(0.15+rnd()*0.7), H*0.18, 26, ['#fbbf24','#f87171','#e2e8f0'][Math.floor(rnd()*3)]);
+  const hx=W*(0.2+rnd()*0.5), hy=H*0.62, hw=110+rnd()*60, hh=80+rnd()*40;
+  c.fillStyle=['#b45309','#6b7280','#7c3aed'][Math.floor(rnd()*3)]; c.fillRect(hx,hy-hh,hw,hh);
+  c.fillStyle='#334155'; c.beginPath(); c.moveTo(hx-14,hy-hh); c.lineTo(hx+hw/2,hy-hh-52); c.lineTo(hx+hw+14,hy-hh); c.fill();
+  c.fillStyle='#fde68a'; c.fillRect(hx+hw*0.3,hy-hh*0.6,26,26);
+  for(let t=0;t<2+Math.floor(rnd()*3);t++){ const tx=W*rnd(), ty=H*0.62;
+    c.fillStyle='#78350f'; c.fillRect(tx-6,ty-46,12,46);
+    drawCircle(c,tx,ty-62,26,['#16a34a','#65a30d','#0d9488'][Math.floor(rnd()*3)]); }
+}
+async function taskVPC(r, rounds=2, fixedSeed=null){
+  const trials=[];
+  for(let i=0;i<rounds && r.alive;i++){
+    const seedA=fixedSeed!==null?fixedSeed:100+i*17, seedB=(fixedSeed!==null?fixedSeed+333:500+i*31);
+    r.hudText('<span>场景观看（记住这个场景）</span>');
+    r.draw((c,W,H)=>drawScene(c,W,H,seedA)); await sleep(3000);
+    r.draw((c,W,H)=>drawFixation(c,W,H)); await sleep(600);
+    r.hudText('<span>自由观看下面两个场景（无对错，自然看即可）</span>');
+    const swap=Math.random()<0.5;
+    const leftSeed=swap?seedB:seedA, rightSeed=swap?seedA:seedB;
+    const novelSide=swap?'left':'right';
+    r.draw((c,W,H)=>{
+      c.save(); c.beginPath(); c.rect(0,0,W/2-4,H); c.clip(); drawScene(c,W/2-4,H,leftSeed); c.restore();
+      c.save(); c.translate(W/2+4,0); c.beginPath(); c.rect(0,0,W/2-4,H); c.clip(); drawScene(c,W/2-4,H,rightSeed); c.restore();
+    });
+    const t0=taskNow();
+    const L={id:'left', x:0, y:0, w:r.W/2-4, h:r.H}, R={id:'right', x:r.W/2+4, y:0, w:r.W/2-4, h:r.H};
+    // 记录自由观看的注视分布：摄像头=4秒注视计时；鼠标=4秒后点击"更新奇"一侧
+    const dwell={left:0,right:0};
+    if(S.mode==='camera'){
+      await new Promise(res=>{
+        const iv=setInterval(()=>{
+          if(!r.alive || taskNow()-t0>4000){ clearInterval(iv); res(); return; }
+          if(PAUSE.on) return;
+          const p=r.gazeInCanvas();
+          if(inAoi(p,L)) dwell.left+=50; else if(inAoi(p,R)) dwell.right+=50;
+        },50);
+      });
+    }else{
+      await sleep(4000);
+      r.hudText('<span>点击<b>更新奇</b>（刚才没见过）的场景</span>');
+      const resp=await waitForResponse(r,[L,R],8000);
+      if(resp.id){ dwell[resp.id]=3000; dwell[resp.id==='left'?'right':'left']=1000; }
+    }
+    const novel=novelSide==='left'?dwell.left:dwell.right;
+    const fam=novelSide==='left'?dwell.right:dwell.left;
+    trials.push({novel_ms:novel, familiar_ms:fam,
+                 novelty_preference:(novel+fam)>0?+(novel/(novel+fam)).toFixed(3):null,
+                 mode:S.mode});
+    await sleep(400);
+  }
+  return trials;
+}
+
+/* ============================================================
+ * 6. 指标计算与画像
+ * ============================================================ */
+const mean=a=>a.length?a.reduce((s,v)=>s+v,0)/a.length:null;
+function computeMetrics(data){
+  const m={};
+  if(data.prosaccade){ const ok=data.prosaccade.filter(t=>t.hit);
+    m.prosaccade_latency_ms=ok.length?Math.round(mean(ok.map(t=>t.rt_ms))):null; }
+  if(data.antisaccade){ const ok=data.antisaccade.filter(t=>!t.miss);
+    m.antisaccade_error_rate=ok.length?+(mean(ok.map(t=>t.error))).toFixed(3):null; }
+  if(data.switch){ const rp=data.switch.filter(t=>t.condition==='repeat'&&t.hit).map(t=>t.rt_ms);
+    const sw=data.switch.filter(t=>t.condition==='switch'&&t.hit).map(t=>t.rt_ms);
+    m.switch_cost_ms=(rp.length&&sw.length)?Math.round(mean(sw)-mean(rp)):null; }
+  if(data.nback){ m.nback_accuracy=+(mean(data.nback.map(t=>t.correct))).toFixed(3); }
+  if(data.search){ const ok=data.search.filter(t=>t.hit);
+    m.search_time_ms=ok.length?Math.round(mean(ok.map(t=>t.rt_ms))):null; }
+  if(data.vpc){ const ok=data.vpc.filter(t=>t.novelty_preference!==null);
+    m.novelty_preference=ok.length?+(mean(ok.map(t=>t.novelty_preference))).toFixed(3):null; }
+  if(data.mgs){ const ok=data.mgs.filter(t=>t.error_px!==null);
+    m.mgs_error_px=ok.length?Math.round(mean(ok.map(t=>t.error_px))):null; }
+  return m;
+}
+function zProfile(m){
+  const out={};
+  for(const d of DIMS){ const v=m[d.key], n=NORMS[d.key];
+    if(v!==null && v!==undefined && n){ let z=(v-n.mean)/n.std; if(!d.higher) z=-z;
+      out[d.name]=+Math.max(-3,Math.min(3,z)).toFixed(2); } }
+  return out;
+}
+function drawRadar(cv, profile, title){
+  const c=cv.getContext('2d'); const W=cv.width, H=cv.height, cx=W/2, cy=H/2+8, R=Math.min(W,H)/2-56;
+  c.clearRect(0,0,W,H);
+  const n=DIMS.length;
+  for(let ring=1;ring<=3;ring++){ c.beginPath();
+    for(let i=0;i<=n;i++){ const a=-Math.PI/2+i*2*Math.PI/n; const rr=R*ring/3;
+      const x=cx+rr*Math.cos(a), y=cy+rr*Math.sin(a); i?c.lineTo(x,y):c.moveTo(x,y); }
+    c.strokeStyle=ring===3?'#cbd5e1':'#e5e7eb'; c.stroke(); }
+  for(let i=0;i<n;i++){ const a=-Math.PI/2+i*2*Math.PI/n;
+    c.beginPath(); c.moveTo(cx,cy); c.lineTo(cx+R*Math.cos(a),cy+R*Math.sin(a)); c.strokeStyle='#e5e7eb'; c.stroke();
+    const lx=cx+(R+30)*Math.cos(a), ly=cy+(R+30)*Math.sin(a);
+    c.fillStyle='#374151'; c.font='13px "Microsoft YaHei"'; c.textAlign='center'; c.textBaseline='middle';
+    c.fillText(DIMS[i].name,lx,ly); }
+  c.beginPath();
+  for(let i=0;i<=n;i++){ const d=DIMS[i%n]; const z=profile[d.name]||0;
+    const rr=R*(z+3)/6; const a=-Math.PI/2+i*2*Math.PI/n;
+    const x=cx+rr*Math.cos(a), y=cy+rr*Math.sin(a); i?c.lineTo(x,y):c.moveTo(x,y); }
+  c.closePath(); c.fillStyle='rgba(37,99,235,.22)'; c.fill(); c.strokeStyle='#2563eb'; c.lineWidth=2; c.stroke();
+  // 常模零线
+  c.beginPath();
+  for(let i=0;i<=n;i++){ const rr=R*0.5; const a=-Math.PI/2+i*2*Math.PI/n;
+    const x=cx+rr*Math.cos(a), y=cy+rr*Math.sin(a); i?c.lineTo(x,y):c.moveTo(x,y); }
+  c.strokeStyle='#9ca3af'; c.setLineDash([5,4]); c.stroke(); c.setLineDash([]);
+  if(title){ c.fillStyle='#111827'; c.font='bold 14px "Microsoft YaHei"'; c.textAlign='center'; c.fillText(title,cx,18); }
+}
+
+/* ============================================================
+ * 7. 训练游戏（自适应难度）
+ * ============================================================ */
+const GAMES=[
+  {id:'dontfall', name:'别上当', dim:'抑制控制', desc:'灯亮在一侧，但要看向/点击相反一侧。训练抑制控制：忍住不看亮灯。'},
+  {id:'trail',    name:'连线闯关', dim:'认知灵活性', desc:'按 1-A-2-B 交替顺序连接节点。训练认知灵活性：在数字与字母规则间快速切换。'},
+  {id:'memflip',  name:'记忆翻牌', dim:'工作记忆', desc:'当前字母与 N 个之前相同时立即响应。训练工作记忆的更新与保持。'},
+  {id:'treasure', name:'找宝藏', dim:'选择性注意', desc:'在干扰项中找出红色圆形宝藏。训练选择性注意与搜索效率。'},
+];
+function adaptUpdate(history){
+  // 负荷代理：正确率 + 反应时（摄像头方案无瞳孔）
+  const last=history.slice(-8); if(last.length<6) return;
+  const acc=mean(last.map(t=>t.ok?1:0));
+  if(acc>=0.85 && S.level<5) S.level++;
+  else if(acc<0.6 && S.level>1) S.level--;
+}
+async function gameDontfall(r){
+  const hist=[]; let score=0; const total=24;
+  for(let i=0;i<total && r.alive;i++){
+    const expo=Math.max(900-100*S.level, 400);
+    r.hudText('<span>别上当 · 难度 Lv'+S.level+' · 得分 <b>'+score+'</b> · '+(i+1)+'/'+total+'</span>');
+    r.draw((c,W,H)=>drawFixation(c,W,H)); await sleep(500+Math.random()*500);
+    const side=Math.random()<0.5?-1:1; const tx=r.W/2+side*r.W*0.32;
+    const L={id:'left', x:r.W/2-r.W*0.32-70, y:r.H/2-70, w:140, h:140};
+    const R={id:'right', x:r.W/2+r.W*0.32-70, y:r.H/2-70, w:140, h:140};
+    r.draw((c,W,H)=>{ drawFixation(c,W,H); drawCircle(c,tx,r.H/2,26,'#ef4444');
+      drawText(c,'看相反方向！',W/2,H-40,16,'#94a3b8'); });
+    const resp=await waitForResponse(r,[L,R],expo+1200);
+    const rs=resp.id==='left'?-1:resp.id==='right'?1:0;
+    const ok=rs!==0 && rs!==side;
+    if(ok) score+=10; hist.push({ok, rt:resp.rt});
+    r.draw((c,W,H)=>drawText(c, ok?'+10':'失误', W/2,H/2,40, ok?'#22c55e':'#ef4444'));
+    await sleep(450);
+    if((i+1)%8===0) adaptUpdate(hist);
+  }
+  return {score, accuracy:mean(hist.map(t=>t.ok?1:0)), level:S.level, trials:hist.length};
+}
+async function gameTrail(r){
+  const nNodes=4+2*S.level; const labels=[];
+  for(let i=0;i<nNodes/2;i++){ labels.push(String(i+1)); labels.push(String.fromCharCode(65+i)); }
+  const pts=labels.map(lb=>({lb, x:70+Math.random()*(r.W-140), y:60+Math.random()*(r.H-120)}));
+  let idx=0, errors=0; const t0=taskNow(); const rts=[];
+  while(idx<pts.length && r.alive){
+    const p=pts[idx];
+    r.hudText('<span>连线闯关 · Lv'+S.level+' · 下一个 <b>'+p.lb+'</b> · 错误 '+errors+'</span>');
+    r.draw((c,W,H)=>{ pts.forEach((q,j)=>{ drawCircle(c,q.x,q.y,25, j<idx?'#334155':j===idx?'#2563eb':'#475569');
+      drawText(c,q.lb,q.x,q.y,17,'#fff'); });
+      if(idx>0){ c.strokeStyle='#3b82f6'; c.lineWidth=2; c.beginPath();
+        for(let j=0;j<idx;j++){ j?c.lineTo(pts[j].x,pts[j].y):c.moveTo(pts[j].x,pts[j].y); } c.stroke(); } });
+    const ts=taskNow();
+    const resp=await waitForResponse(r,[{id:'n', x:p.x-34, y:p.y-34, w:68, h:68}],8000,ts);
+    if(resp.id){ rts.push(resp.rt); idx++; } else errors++;
+  }
+  const secs=(taskNow()-t0)/1000;
+  const score=Math.max(0, Math.round(1000-secs*10-errors*30));
+  return {score, completion_s:+secs.toFixed(1), errors, level:S.level};
+}
+async function gameMemflip(r){
+  const back=Math.min(1+Math.floor((S.level-1)/2),3);
+  const pace=Math.max(2600-250*S.level,1400);
+  const letters='BCDFGHJKLMNPQRSTVWXZ'.split(''); const seq=[]; const hist=[]; let score=0;
+  const total=20;
+  const btn={id:'yes', x:r.W/2-90, y:r.H-92, w:180, h:54};
+  for(let i=0;i<total && r.alive;i++){
+    if(i>=back && Math.random()<0.3) seq.push(seq[i-back]);
+    else seq.push(letters[Math.floor(Math.random()*letters.length)]);
+    const isT=i>=back && seq[i]===seq[i-back];
+    r.hudText('<span>记忆翻牌 · '+back+'-back · Lv'+S.level+' · 得分 <b>'+score+'</b></span>');
+    r.draw((c,W,H)=>{ drawText(c,seq[i],W/2,H/2-26,68,'#e2e8f0');
+      c.fillStyle='#1e3a8a'; c.fillRect(btn.x,btn.y,btn.w,btn.h); drawText(c,'匹配',btn.x+90,btn.y+27,19,'#fff'); });
+    const resp=await waitForResponse(r,[btn],pace);
+    const responded=resp.id==='yes'; const ok=responded===isT;
+    if(ok) score+=10; hist.push({ok, rt:resp.rt});
+    r.draw((c,W,H)=>drawFixation(c,W,H)); await sleep(280);
+    if((i+1)%8===0) adaptUpdate(hist);
+  }
+  return {score, accuracy:mean(hist.map(t=>t.ok?1:0)), back, level:S.level};
+}
+async function gameTreasure(r){
+  let score=0; const hist=[]; const total=6;
+  for(let i=0;i<total && r.alive;i++){
+    const setSize=6+4*S.level;
+    r.hudText('<span>找宝藏 · Lv'+S.level+' · 干扰项 '+setSize+' · 得分 <b>'+score+'</b></span>');
+    const used=[]; function place(){ let x,y,ok=false,k=0;
+      while(!ok&&k<300){ x=55+Math.random()*(r.W-110); y=55+Math.random()*(r.H-110);
+        ok=used.every(u=>Math.hypot(u.x-x,u.y-y)>70); k++; } used.push({x,y}); return {x,y}; }
+    const tp=place(); const items=[{...tp,target:true,shape:'circle',color:'#ef4444'}];
+    for(let k=0;k<setSize;k++){ const p=place();
+      items.push({...p, shape:Math.random()<0.5?'square':'circle', color:Math.random()<0.5?'#ef4444':'#3b82f6'}); }
+    // 保证唯一红圆
+    items.slice(1).forEach(it=>{ if(it.shape==='circle'&&it.color==='#ef4444') it.shape='square'; });
+    r.draw((c,W,H)=>items.forEach(it=>{ c.fillStyle=it.color;
+      if(it.shape==='circle'){ c.beginPath(); c.arc(it.x,it.y,19,0,7); c.fill(); }
+      else c.fillRect(it.x-17,it.y-17,34,34); }));
+    const t0=taskNow();
+    const resp=await waitForResponse(r,[{id:'t', x:tp.x-32, y:tp.y-32, w:64, h:64}],12000,t0);
+    const ok=!!resp.id; if(ok) score+=Math.max(5, Math.round(60-resp.rt/200));
+    hist.push({ok, rt:resp.rt});
+    await sleep(400);
+    if((i+1)%3===0) adaptUpdate(hist);
+  }
+  return {score, accuracy:mean(hist.map(t=>t.ok?1:0)), level:S.level};
+}
+
+/* ============================================================
+ * 8. 视图与路由
+ * ============================================================ */
+const app=document.getElementById('app');
+function navActive(name){ document.querySelectorAll('nav a[data-nav]').forEach(a=>
+  a.classList.toggle('active', a.dataset.nav===name)); }
+function el(html){ const d=document.createElement('div'); d.innerHTML=html; return d; }
+
+function viewHome(){
+  navActive('home');
+  app.innerHTML=`
+  <h1><span>基于眼动的认知功能评估与游戏化训练系统</span></h1>
+  <p class="lead"><span>评估 → 六维认知画像 → 针对性训练 → 再评估的闭环原型。支持摄像头眼动（WebGazer.js）与鼠标模拟两种输入；数据仅保存在本机浏览器，可导出 JSON/CSV 对接 Python 分析管线。</span></p>
+  <div class="card">
+    <h2><span>第一步 · 选择输入方式</span></h2>
+    <p class="note" style="margin-bottom:12px"><span>摄像头模式需要授权摄像头并完成 9 点校准，精度有限，适合原型验证；鼠标模式用鼠标代替注视点，适合先熟悉全部任务。正式实验请接入实验室眼动仪。</span></p>
+    <div class="flex">
+      <input type="text" id="pid" placeholder="被试编号（如 P001）" value="${S.participant||''}">
+      <button class="btn" id="btnCam"><span>摄像头眼动模式</span></button>
+      <button class="btn ghost" id="btnMouse"><span>鼠标模拟模式</span></button>
+      <button class="btn gray" id="btnDemo"><span>快速演示（自动数据）</span></button>
+    </div>
+    <p class="note" id="initMsg" style="margin-top:10px"></p>
+  </div>
+  <div class="grid">
+    <div class="card game-card"><h3><span>六维评估</span></h3><p><span>7 个经典眼动范式，约 10 分钟，输出抑制控制、认知灵活性、工作记忆、选择性注意、识别记忆、加工速度六维画像。</span></p><a class="btn ghost" href="#/battery"><span>开始评估</span></a></div>
+    <div class="card game-card"><h3><span>四款训练游戏</span></h3><p><span>每款对应一个认知维度，难度随表现自适应（正确率+反应时驱动，摄像头方案无瞳孔）。</span></p><a class="btn ghost" href="#/games"><span>进入训练</span></a></div>
+    <div class="card game-card"><h3><span>画像与纵向追踪</span></h3><p><span>常模 z 分数雷达图；多次评估自动存入纵向记录，观察个体变化趋势。</span></p><a class="btn ghost" href="#/report"><span>查看报告</span></a></div>
+  </div>`;
+  document.getElementById('btnMouse').onclick=()=>{
+    S.participant=document.getElementById('pid').value.trim()||'P000';
+    initMouse(); location.hash='#/battery';
+  };
+  document.getElementById('btnCam').onclick=async()=>{
+    S.participant=document.getElementById('pid').value.trim()||'P000';
+    const msg=document.getElementById('initMsg');
+    msg.textContent='正在加载 WebGazer 并请求摄像头权限…';
+    try{ await initCamera(); msg.textContent='摄像头已启动，进入校准。'; location.hash='#/calib'; }
+    catch(e){ msg.textContent='摄像头初始化失败（'+e.message+'），已切换为鼠标模拟模式。'; initMouse(); location.hash='#/battery'; }
+  };
+  document.getElementById('btnDemo').onclick=()=>{
+    S.participant=document.getElementById('pid').value.trim()||'DEMO';
+    if(!S.mode) initMouse();
+    const m={prosaccade_latency_ms:238, antisaccade_error_rate:0.31, switch_cost_ms:150,
+             nback_accuracy:0.72, search_time_ms:980, novelty_preference:0.58, mgs_error_px:64};
+    store.add({id:S.participant, ts:Date.now(), kind:'assessment', mode:'demo',
+               metrics:m, profile:zProfile(m), quality:{loss:0.02}, trials:null, samples:null});
+    location.hash='#/report';
+  };
+}
+
+function viewCalib(){
+  navActive('home');
+  app.innerHTML=`
+  <h1><span>9 点校准</span></h1>
+  <p class="lead"><span>请正视屏幕，依次<b>点击每个圆点 3 次</b>（点击时眼睛盯着圆点）。全部完成后点击「完成校准」。保持坐姿稳定、光线均匀。</span></p>
+  <div class="card"><div style="display:flex;gap:16px;align-items:flex-start">
+    <div id="calibHost" style="flex:1;min-width:0"></div>
+    <div id="calibPreviewSlot" style="width:172px;flex:none"></div>
+  </div>
+  <div class="flex" style="margin-top:12px"><button class="btn" id="calibDone" disabled><span>完成校准，开始评估</span></button>
+  <span class="note" id="calibStat"></span></div></div>`;
+  const host=document.getElementById('calibHost');
+  const r=makeRunner(host);
+  const pts=[]; const cols=3, rows=3;
+  for(let i=0;i<cols;i++)for(let j=0;j<rows;j++)
+    pts.push({x:r.W*(0.08+0.42*i), y:r.H*(0.1+0.4*j), hits:0});
+  let done=0;
+  r.draw((c,W,H)=>{ pts.forEach(p=>{ drawCircle(c,p.x,p.y,14, p.hits>=3?'#22c55e':'#f59e0b');
+    drawText(c,String(p.hits),p.x,p.y,12,'#0f172a'); }); });
+  r.cv.addEventListener('click', e=>{
+    const rect=r.cv.getBoundingClientRect();
+    const x=(e.clientX-rect.left)*(r.W/rect.width), y=(e.clientY-rect.top)*(r.H/rect.height);
+    for(const p of pts){ if(Math.hypot(p.x-x,p.y-y)<28 && p.hits<3){ p.hits++; if(p.hits===3)done++; break; } }
+    document.getElementById('calibStat').textContent='已完成 '+done+'/9 个点';
+    if(done>=9) document.getElementById('calibDone').disabled=false;
+  });
+  document.getElementById('calibDone').onclick=()=>{ r.stop(); location.hash='#/battery'; };
+}
+
+const BATTERY=[
+  {key:'prosaccade', name:'正向扫视', dim:'加工速度', fn:taskProsaccade, intro:'目标亮起后，尽快看向（或点击）目标。'},
+  {key:'antisaccade', name:'反向扫视', dim:'抑制控制', fn:taskAntisaccade, intro:'目标亮起后，看向（或点击）相反一侧。忍住不看亮灯！'},
+  {key:'switch', name:'连线测验', dim:'认知灵活性', fn:taskSwitch, intro:'先按数字顺序连接，再按 1-A-2-B 交替连接。'},
+  {key:'nback', name:'N-back', dim:'工作记忆', fn:taskNback, intro:'当前字母与 1 个之前相同时，看向/点击「匹配」。'},
+  {key:'mgs', name:'记忆引导扫视', dim:'工作记忆(辅)', fn:taskMGS, intro:'记住亮点位置，延迟后看向/点击该位置。'},
+  {key:'search', name:'视觉搜索', dim:'选择性注意', fn:taskSearch, intro:'在干扰项中找到唯一的红色圆形。'},
+  {key:'vpc', name:'场景记忆', dim:'识别记忆', fn:taskVPC, intro:'先记住场景，再自由观看新旧场景对。'},
+];
+let BAT_GEN=0;
+function viewBattery(){
+  navActive('battery');
+  const gen=++BAT_GEN;
+  if(!S.mode){ app.innerHTML='<div class="card"><p class="lead"><span>请先在首页选择输入方式。</span></p><a class="btn" href="#/home"><span>返回首页</span></a></div>'; return; }
+  app.innerHTML=`
+  <h1><span>六维认知评估</span></h1>
+  <p class="lead"><span>共 7 个任务，约 10 分钟。每个任务前有说明，准备好后开始。中途可放弃，已完成任务的数据仍会保存。</span></p>
+  <div class="card"><div class="progress"><i id="batProg"></i></div>
+    <div id="batBody"></div></div>`;
+  const body=document.getElementById('batBody');
+  const data={}; let idx=0;
+  startRecording();
+  async function next(){
+    if(gen!==BAT_GEN) return;
+    if(idx>=BATTERY.length){ finish(); return; }
+    const t=BATTERY[idx];
+    document.getElementById('batProg').style.width=(idx/BATTERY.length*100)+'%';
+    body.innerHTML=`<h2><span>${idx+1}/${BATTERY.length} · ${t.name}（${t.dim}）</span></h2>
+      <p class="lead"><span>${t.intro}</span></p>
+      <button class="btn" id="batStart"><span>开始本任务</span></button>`;
+    document.getElementById('batStart').onclick=async()=>{
+      body.innerHTML='<div id="taskHost"></div>';
+      const r=makeRunner(document.getElementById('taskHost'));
+      const trials=await t.fn(r);
+      if(gen!==BAT_GEN) return;
+      data[t.key]=trials; r.stop(); idx++; next();
+    };
+  }
+  function finish(){
+    stopRecording();
+    document.getElementById('batProg').style.width='100%';
+    const m=computeMetrics(data);
+    const loss=S.samples.length?0:1;
+    const sess={id:S.participant, ts:Date.now(), kind:'assessment', mode:S.mode,
+                metrics:m, profile:zProfile(m), quality:{loss:+loss.toFixed(3), samples:S.samples.length},
+                trials:data, samples:S.samples.slice(0,8000)};
+    store.add(sess); S.session=sess;
+    body.innerHTML=`<h2><span>评估完成</span></h2><p class="lead"><span>数据已保存到本机。查看画像报告，或进入训练游戏。</span></p>
+      <div class="flex"><a class="btn" href="#/report"><span>查看画像报告</span></a>
+      <a class="btn ghost" href="#/games"><span>开始训练</span></a></div>`;
+  }
+  next();
+}
+
+function viewGames(){
+  navActive('games');
+  if(!S.mode){ app.innerHTML='<div class="card"><p class="lead"><span>请先在首页选择输入方式。</span></p><a class="btn" href="#/home"><span>返回首页</span></a></div>'; return; }
+  const last=store.all().filter(s=>s.kind==='assessment').pop();
+  let rec='';
+  if(last && last.profile){
+    const worst=Object.entries(last.profile).sort((a,b)=>a[1]-b[1])[0];
+    rec=`<p class="lead"><span>根据最近画像，建议优先训练：<b>${worst[0]}</b>（z=${worst[1]}）。</span></p>`;
+  }
+  app.innerHTML=`
+  <h1><span>训练游戏</span></h1>
+  <p class="lead"><span>当前自适应难度 Lv${S.level}（每 8 试次按正确率自动升降档）。摄像头方案以正确率+反应时作为认知负荷代理。</span></p>${rec}
+  <div class="grid">${GAMES.map(g=>`
+    <div class="card game-card"><h3><span>${g.name}</span></h3>
+      <span class="tag"><span>${g.dim}</span></span>
+      <p style="margin-top:8px"><span>${g.desc}</span></p>
+      <button class="btn" data-game="${g.id}"><span>开始训练</span></button></div>`).join('')}
+  </div>
+  <div class="card"><h2><span>隐式记忆环节</span></h2>
+    <p class="note"><span>训练间会随机出现「剧情场景」，之后在自由观看中悄悄测量你的识别记忆（新颖偏好），无需作答。</span></p>
+    <button class="btn ghost" id="vpcStory"><span>播放剧情场景</span></button>
+    <button class="btn ghost" id="vpcTest"><span>进入下一幕（自由观看）</span></button>
+    <span class="note" id="vpcMsg"></span></div>`;
+  document.querySelectorAll('[data-game]').forEach(b=>b.onclick=()=>{
+    S.gameId=b.dataset.game; location.hash='#/play';
+  });
+  let storySeed=null;
+  document.getElementById('vpcStory').onclick=async()=>{
+    storySeed=200+Math.floor(Math.random()*900);
+    const host=document.getElementById('vpcStory').parentElement;
+    const r=makeRunner(host);
+    r.hudText('<span>剧情场景 · 记住它</span>');
+    r.draw((c,W,H)=>drawScene(c,W,H,storySeed));
+    await sleep(3000); r.stop();
+    document.getElementById('vpcMsg').textContent='场景已播放，稍后点击「进入下一幕」。';
+    S.storySeed=storySeed;
+  };
+  document.getElementById('vpcTest').onclick=async()=>{
+    if(!S.storySeed){ document.getElementById('vpcMsg').textContent='请先播放剧情场景。'; return; }
+    const host=document.getElementById('vpcTest').parentElement;
+    const r=makeRunner(host);
+    const trials=await taskVPC(r,1,S.storySeed);
+    r.stop();
+    const pref=trials[0]&&trials[0].novelty_preference;
+    if(pref!==null && pref!==undefined){
+      const sess={id:S.participant, ts:Date.now(), kind:'implicit_vpc', mode:S.mode,
+                  metrics:{novelty_preference:pref}, trials:{vpc:trials}};
+      store.add(sess);
+      document.getElementById('vpcMsg').textContent='隐式记忆测量已记录（新颖偏好 '+pref+'）。';
+    }
+  };
+}
+
+async function viewPlay(){
+  navActive('games');
+  const g=GAMES.find(x=>x.id===S.gameId)||GAMES[0];
+  app.innerHTML=`<h1><span>${g.name} · ${g.dim}</span></h1>
+    <p class="lead"><span>${g.desc}</span></p><div class="card"><div id="playHost"></div>
+    <div id="playResult" style="margin-top:12px"></div></div>`;
+  const r=makeRunner(document.getElementById('playHost'));
+  startRecording();
+  const fn={dontfall:gameDontfall, trail:gameTrail, memflip:gameMemflip, treasure:gameTreasure}[g.id];
+  const result=await fn(r);
+  stopRecording(); r.stop();
+  const pr=document.getElementById('playResult');
+  if(!pr) return;   // 任务被中途结束/页面已切换：丢弃本局数据
+  store.add({id:S.participant, ts:Date.now(), kind:'game', game:g.id, mode:S.mode,
+             metrics:result, quality:{samples:S.samples.length}});
+  pr.innerHTML=`
+    <div class="kv"><span>得分</span><b>${result.score}</b></div>
+    ${result.accuracy!==undefined?`<div class="kv"><span>正确率</span><b>${(result.accuracy*100).toFixed(0)}%</b></div>`:''}
+    ${result.completion_s!==undefined?`<div class="kv"><span>完成用时</span><b>${result.completion_s}s</b></div>`:''}
+    <div class="kv"><span>当前难度</span><b>Lv${result.level}</b></div>
+    <div class="flex" style="margin-top:12px"><a class="btn" href="#/games"><span>返回训练菜单</span></a>
+    <a class="btn ghost" href="#/report"><span>查看画像</span></a></div>`;
+}
+
+function latestAssessment(){ return store.all().filter(s=>s.kind==='assessment').pop()||null; }
+function viewReport(){
+  navActive('report');
+  const sess=latestAssessment();
+  if(!sess){ app.innerHTML='<div class="card"><p class="lead"><span>还没有评估数据。先完成一次六维评估，或在首页使用「快速演示」。</span></p><a class="btn" href="#/battery"><span>去评估</span></a></div>'; return; }
+  const m=sess.metrics, prof=sess.profile||zProfile(m);
+  app.innerHTML=`
+  <h1><span>认知画像报告</span></h1>
+  <p class="lead"><span>被试 ${sess.id} · ${new Date(sess.ts).toLocaleString()} · 输入：${sess.mode==='camera'?'摄像头眼动':sess.mode==='demo'?'演示数据':'鼠标模拟'} · 常模：演示常模（合成数据，正式研究替换为 GazeBase）</span></p>
+  <div class="grid" style="grid-template-columns:1fr 1fr">
+    <div class="card"><canvas id="radar" width="440" height="420" style="width:100%"></canvas>
+      <p class="note"><span>虚线为常模均值；越靠外表示优于常模，越靠内表示偏离越远（z 分数，截断于 ±3σ）。</span></p></div>
+    <div class="card"><h2 style="margin-top:0"><span>六维明细</span></h2>
+      <table><thead><tr><th><span>维度</span></th><th><span>主指标</span></th><th><span>原始值</span></th><th><span>画像 z</span></th></tr></thead>
+      <tbody>${DIMS.map(d=>{ const v=m[d.key]; const z=prof[d.name];
+        const fmt=d.unit==='%'&&v!==null&&v!==undefined?(v*100).toFixed(1)+'%':(v===null||v===undefined?'—':v+(d.unit?' '+d.unit:''));
+        const cls=z===undefined?'':z>=0.5?'ok':z<=-1.5?'bad':'warn';
+        return `<tr><td><span>${d.name}</span></td><td><span>${d.key}</span></td><td><span>${fmt}</span></td><td><span class="tag ${cls}"><span>${z===undefined?'—':(z>0?'+':'')+z}</span></span></td></tr>`; }).join('')}
+      </tbody></table>
+      <p class="note" style="margin-top:10px"><span>数据质量：gaze 样本 ${sess.quality&&sess.quality.samples!==undefined?sess.quality.samples:'—'} 条。摄像头模式反应时已扣除驻留判定时间；鼠标模式为点击反应时，两者不可直接混比。</span></p></div>
+  </div>
+  <div class="card"><h2 style="margin-top:0"><span>数据导出（对接 Python 分析管线）</span></h2>
+    <div class="flex">
+      <button class="btn" id="expJson"><span>导出完整 JSON</span></button>
+      <button class="btn ghost" id="expCsv"><span>导出试次 CSV</span></button>
+      <button class="btn gray" id="expAll"><span>导出全部历史 JSON</span></button>
+    </div>
+    <p class="note" style="margin-top:8px"><span>JSON 含 gaze 采样（t/x/y/valid，屏幕像素坐标）与各范式试次表；CSV 为长表（paradigm, trial, 字段…），可转换为分析骨架的试次表格式。坐标为像素而非视角，正式分析需按视距换算。</span></p></div>`;
+  drawRadar(document.getElementById('radar'), prof, '六维认知画像（常模 z 分数）');
+  document.getElementById('expJson').onclick=()=>download('session_'+sess.id+'_'+sess.ts+'.json', JSON.stringify(sess,null,1));
+  document.getElementById('expAll').onclick=()=>download('eyecog_all_sessions.json', JSON.stringify(store.all(),null,1));
+  document.getElementById('expCsv').onclick=()=>{
+    const rows=[['paradigm','trial','field','value']];
+    if(sess.trials) for(const [par,ts] of Object.entries(sess.trials))
+      ts.forEach((t,i)=>{ for(const [k,v] of Object.entries(t)){
+        const cell=typeof v==='object'?'"'+JSON.stringify(v).replace(/"/g,'""')+'"':v;
+        rows.push([par,i+1,k,cell]); } });
+    download('trials_'+sess.id+'.csv', '\ufeff'+rows.map(r=>r.join(',')).join('\n'));
+  };
+}
+function download(name, text){
+  const blob=new Blob([text],{type:'application/octet-stream'});
+  const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=name; a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href), 3000);
+}
+
+function viewHistory(){
+  navActive('history');
+  const all=store.all();
+  const assess=all.filter(s=>s.kind==='assessment');
+  app.innerHTML=`
+  <h1><span>纵向记录</span></h1>
+  <p class="lead"><span>共 ${all.length} 条记录（评估 ${assess.length} 次）。多次评估后可观察个体指标变化趋势——这是被试内前后测设计的数据基础。</span></p>
+  <div class="card"><canvas id="trend" width="960" height="300" style="width:100%"></canvas>
+    <p class="note"><span>各维度主指标 z 分数随评估次数的变化（越高越好）。</span></p></div>
+  <div class="card"><table><thead><tr><th><span>时间</span></th><th><span>被试</span></th><th><span>类型</span></th><th><span>输入</span></th><th><span>摘要</span></th></tr></thead>
+  <tbody>${all.slice().reverse().map(s=>{
+    let sum='';
+    if(s.kind==='assessment'&&s.profile){ const w=Object.entries(s.profile).sort((a,b)=>a[1]-b[1])[0]; sum='最弱维度：'+w[0]+'（'+w[1]+'）'; }
+    else if(s.kind==='game'){ const g=GAMES.find(x=>x.id===s.game); sum=(g?g.name:s.game)+' 得分 '+s.metrics.score+' · Lv'+(s.metrics.level||'-'); }
+    else if(s.kind==='implicit_vpc'){ sum='新颖偏好 '+s.metrics.novelty_preference; }
+    return `<tr><td><span>${new Date(s.ts).toLocaleString()}</span></td><td><span>${s.id}</span></td><td><span>${s.kind==='assessment'?'评估':s.kind==='game'?'训练':'隐式记忆'}</span></td><td><span>${s.mode}</span></td><td><span>${sum}</span></td></tr>`; }).join('')}
+  </tbody></table>
+  <div class="flex" style="margin-top:12px"><button class="btn gray" id="clearAll"><span>清空全部记录</span></button></div></div>`;
+  document.getElementById('clearAll').onclick=()=>{ if(confirm('确定清空本机全部记录？')){ store.clear(); viewHistory(); } };
+  // 趋势图
+  const cv=document.getElementById('trend'); const c=cv.getContext('2d');
+  c.clearRect(0,0,cv.width,cv.height);
+  const colors=['#2563eb','#dc2626','#16a34a','#d97706','#7c3aed','#0891b2'];
+  const L=60, Rr=20, T=20, B=40; const W=cv.width-L-Rr, H=cv.height-T-B;
+  c.strokeStyle='#e5e7eb';
+  for(let z=-3;z<=3;z++){ const y=T+H*(3-z)/6; c.beginPath(); c.moveTo(L,y); c.lineTo(L+W,y); c.stroke();
+    c.fillStyle='#9ca3af'; c.font='11px sans-serif'; c.textAlign='right'; c.fillText((z>0?'+':'')+z+'σ', L-8, y+4); }
+  if(assess.length>=1){
+    DIMS.forEach((d,di)=>{ c.strokeStyle=colors[di]; c.lineWidth=2; c.beginPath(); let started=false;
+      assess.forEach((s,i)=>{ const z=s.profile&&s.profile[d.name]; if(z===undefined)return;
+        const x=L+(assess.length===1?W/2:W*i/(assess.length-1)); const y=T+H*(3-z)/6;
+        started?c.lineTo(x,y):c.moveTo(x,y); started=true;
+        c.fillStyle=colors[di]; c.fillRect(x-3,y-3,6,6); });
+      c.stroke(); });
+    assess.forEach((s,i)=>{ const x=L+(assess.length===1?W/2:W*i/(assess.length-1));
+      c.fillStyle='#6b7280'; c.font='11px sans-serif'; c.textAlign='center';
+      c.fillText('#'+(i+1), x, cv.height-14); });
+  } else { c.fillStyle='#9ca3af'; c.font='14px "Microsoft YaHei"'; c.textAlign='center';
+    c.fillText('暂无评估记录', cv.width/2, cv.height/2); }
+  // 图例
+  DIMS.forEach((d,di)=>{ const x=L+di*150; c.fillStyle=colors[di]; c.fillRect(x,4,12,12);
+    c.fillStyle='#374151'; c.font='12px "Microsoft YaHei"'; c.textAlign='left'; c.fillText(d.name,x+16,14); });
+}
+
+/* ============================================================
+ * 9. 路由
+ * ============================================================ */
+const ROUTES={'#/home':viewHome,'#/calib':viewCalib,'#/battery':viewBattery,
+              '#/games':viewGames,'#/play':viewPlay,'#/report':viewReport,'#/history':viewHistory};
+function route(){
+  if(RUN){ RUN.stop(); }
+  const h=location.hash||'#/home';
+  (ROUTES[h]||viewHome)();
+  syncPreviewVisibility();
+  window.scrollTo(0,0);
+}
+window.addEventListener('hashchange', route);
+route();
+</script>
+</body>
+</html>
